@@ -280,7 +280,7 @@ server.registerTool(
       const qEmb = await getEmbedding(query);
       const { data, error } = await supabase.rpc("match_thoughts", {
         query_embedding: qEmb,
-        match_threshold: 0.5,
+        match_threshold: 0.2,
         match_count: 10,
         filter: {}, // required by the RPC signature; {} means no metadata pre-filter
       });
@@ -403,7 +403,7 @@ server.registerTool(
     inputSchema: {
       query: z.string().describe("What to search for"),
       limit: z.number().optional().default(10),
-      threshold: z.number().optional().default(0.5),
+      threshold: z.number().optional().default(0.2),
     },
     outputSchema: z.object({
       thoughts: z.array(
