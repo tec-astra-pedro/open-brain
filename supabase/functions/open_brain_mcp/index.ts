@@ -724,7 +724,7 @@ const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type, x-brain-key, accept, mcp-session-id, mcp-protocol-version, last-event-id",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS, DELETE",
+  "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS, DELETE",
 };
 
 // JSON-RPC error code for unauthorized requests.
@@ -814,6 +814,12 @@ app.options("*", (c) => {
 });
 
 app.all("*", async (c) => {
+  // Google Gemini probes the server with HEAD, which the transport rejects (405).
+  // Hono routes HEAD as GET, so app.on("HEAD") never matches: check the raw method.
+  if (c.req.raw.method === "HEAD") {
+    return c.body(null, 200, corsHeaders);
+  }
+
   // Accept access key via header OR URL query parameter
   const provided = c.req.header("x-brain-key") ||
     new URL(c.req.url).searchParams.get("key");

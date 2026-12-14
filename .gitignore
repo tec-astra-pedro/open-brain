@@ -8,3 +8,11 @@
 **/.env.keys
 **/.env.local
 **.env.*.local
+
+# CodeGraph: local, regenerable index
+.codegraph/
+
+# Serena: commit project.yml + memories/, ignore machine-local state
+.serena/cache/
+.serena/logs/
+.serena/project.local.yml
