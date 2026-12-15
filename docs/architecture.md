@@ -31,8 +31,8 @@ The **Supabase Edge Function (`open_brain_mcp`)** serves as the central gateway.
 
 ### 3. Data & Intelligence Layer (The Brain)
 **Supabase (PostgreSQL)** provides the persistent storage and intelligence:
-*   **`thoughts` Table:** The core repository storing raw content, metadata (JSONB), and vector embeddings (`halfvec(4096)` in `embedding_v2`).
-*   **Semantic Search:** Utilizes `pgvector` with an exact (index-free) cosine scan over `embedding_v2`, which is fast at this size.
+*   **`thoughts` Table:** The core repository storing raw content, metadata (JSONB), and vector embeddings (`halfvec(4096)` in `embedding`).
+*   **Semantic Search:** Utilizes `pgvector` with an exact (index-free) cosine scan over `embedding`, which is fast at this size.
 *   **Deduplication Logic:** Uses a specialized `upsert_thought` RPC function that implements SHA256 fingerprinting to prevent duplicate entries while merging metadata for existing thoughts.
 *   **Analytical Engine:** Provides real-time statistics (topics, people, temporal trends) via the `get_thought_stats` function.
 
@@ -50,7 +50,7 @@ The **Supabase Edge Function (`open_brain_mcp`)** serves as the central gateway.
 
 1.  **Request:** The Agent calls `search(query="...")`.
 2.  **Vectorization:** The Edge Function converts the query string into a 4096-dimension vector via OpenRouter (`qwen/qwen3-embedding-8b`).
-3.  **Similarity Search:** The function executes the `match_thoughts_v2` RPC, which performs an exact cosine similarity scan over `embedding_v2` in Postgres.
+3.  **Similarity Search:** The function executes the `match_thoughts` RPC, which performs an exact cosine similarity scan over `embedding` in Postgres.
 4.  **Result:** The Agent receives a list of matching thoughts including their similarity scores and citation URLs.
 
 ---
