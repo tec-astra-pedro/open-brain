@@ -11,7 +11,7 @@ The whole project is one Deno module: `supabase/functions/open_brain_mcp/` (depe
 - **Run locally**: `deno run --allow-net --allow-env supabase/functions/open_brain_mcp/index.ts` (needs the env vars below)
 - **Serve via Supabase CLI** (matches the production edge runtime exactly): `supabase functions serve open_brain_mcp`
 - **Deploy**: `supabase functions deploy open_brain_mcp`
-- **Apply schema**: `supabase db push` (runs `supabase/schema/*.sql` in numeric order — see Structure below)
+- **Apply schema**: the files in `supabase/schema/` are applied by hand in the Supabase SQL editor, in numeric order (see Structure below). The remote has no migration history, so `supabase db push` does not apply them.
 
 Required env vars (Supabase function secrets, or a local `--env-file`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENROUTER_API_KEY`, `MCP_ACCESS_KEY`, and optionally `OPEN_BRAIN_CITATION_BASE_URL`.
 
@@ -23,8 +23,11 @@ There is no test suite or linter in this repo; CI (`.github/workflows/ci.yml`) r
 This is a single Supabase Edge Function implementing an MCP server for a shared, semantic-searchable AI memory ("thoughts"). See [docs/architecture.md](docs/architecture.md) for the full data-flow diagrams; the essentials:
 
 ### Structure
-- `supabase/functions/open_brain_mcp/index.ts` — the entire server: type defs, OpenRouter helpers, all 6 MCP tool registrations, and the Hono app/auth/CORS layer. There is no other source file.
-- `supabase/schema/*.sql` — numbered, applied in order: `1_thoughts_table`, `2_semantic_search_function` (`match_thoughts` RPC), `3_row_level_security`, `4_grant_service_role_access`, `5_deduplication` (`content_fingerprint` column + `upsert_thought` RPC), `6_get_thought_stats_function` (`get_thought_stats` RPC). Treat these as an ordered migration log, not a single schema file — a change to the `thoughts` table shape should be a new numbered file, not an edit to `1_thoughts_table.sql`.
+- `supabase/functions/open_brain_mcp/index.ts` — the server: type defs, the metadata-extraction helper, all 6 MCP tool registrations, and the Hono app/auth/CORS layer.
+- `supabase/functions/open_brain_mcp/embeddings.ts` — embedding model, provider pin, query prefix, token limit and default match threshold; shared by `index.ts` and the backfill script.
+- `scripts/backfill_embeddings.ts` — re-runnable, host-confirmed backfill of `embedding_v2` (`--confirm-host=<host of SUPABASE_URL>`).
+- `docs/adr/` — architecture decision records.
+- `supabase/schema/*.sql` — numbered, applied in order: `1_thoughts_table`, `2_semantic_search_function` (`match_thoughts` RPC), `3_row_level_security`, `4_grant_service_role_access`, `5_deduplication` (`content_fingerprint` column + `upsert_thought` RPC), `6_get_thought_stats_function` (`get_thought_stats` RPC), `7_qwen3_embeddings` (`embedding_v2 halfvec(4096)` + `embedding_model` columns and the `match_thoughts_v2` RPC). Treat these as an ordered migration log, not a single schema file — a change to the `thoughts` table shape should be a new numbered file, not an edit to `1_thoughts_table.sql`.
 - `docs/architecture.md` — the authoritative architecture writeup (component diagram, capture/search data flows, operational principles). Read it before making structural changes.
 
 ### Key Technologies
@@ -33,7 +36,7 @@ This is a single Supabase Edge Function implementing an MCP server for a shared,
 - **MCP SDK**: `@modelcontextprotocol/sdk` (pinned `1.24.3` in `deno.json`)
 - **Validation**: `zod` (pinned `4.1.13`)
 - **DB client**: `@supabase/supabase-js`, using the service-role key — RLS restricts all table access to `service_role` (`supabase/schema/3_row_level_security.sql`), so the function is the only writer/reader
-- **LLM/embeddings**: OpenRouter — `openai/text-embedding-3-small` for embeddings, `openai/gpt-4o-mini` (JSON mode) for metadata extraction
+- **LLM/embeddings**: OpenRouter — `qwen/qwen3-embedding-8b` for embeddings (4096 dims, stored as `halfvec`), `openai/gpt-4o-mini` (JSON mode) for metadata extraction
 
 ### Request lifecycle
 One shared `McpServer` instance lives for the life of the function; a new `StreamableHTTPTransport` is created per request (`app.all("*", ...)` in `index.ts`) since the transport is stateful per-connection but the server registration isn't. Every request must carry `x-brain-key` (header or `?key=` query param) matching `MCP_ACCESS_KEY`, checked before the transport is created.
@@ -47,11 +50,11 @@ One shared `McpServer` instance lives for the life of the function; a new `Strea
 `capture_thought` runs embedding generation and metadata extraction in parallel (`Promise.all`), then calls the `upsert_thought` Postgres RPC — which fingerprints content via SHA256 and either inserts or merges metadata into an existing row keyed by `content_fingerprint`. The embedding is written back with a **separate** `update` call afterward, because `upsert_thought` can't accept a `vector` parameter directly. This means a thought can briefly exist with content/metadata but no embedding (unsearchable) if the process dies between the two calls — this is intentional (see "safe-capture" below), not a bug to "fix" by merging the calls.
 
 ### Search flow
-Query text → embedding (OpenRouter) → `match_thoughts` RPC (pgvector cosine similarity over an HNSW index, with an optional JSONB `@>` containment filter). `match_thoughts` returns a column named `id`; the tool handlers map that to the client-facing `thought_id` field — don't rename the RPC's `id` column or the mapping breaks silently (this regressed once, see commit `7a1bc50`).
+Query text → embedding (OpenRouter) → `match_thoughts_v2` RPC (pgvector cosine similarity over `embedding_v2` by exact scan, no vector index, with an optional JSONB `@>` containment filter). `match_thoughts_v2` returns a column named `id`; the tool handlers map that to the client-facing `thought_id` field — don't rename the RPC's `id` column or the mapping breaks silently (this regressed once, see commit `7a1bc50`).
 
 ### Operational principles (from docs/architecture.md)
 - **Append-only integrity**: updates merge/refine rather than overwrite; don't add destructive update paths.
-- **Safe-capture pattern**: content is persisted before enrichment (embedding/metadata) completes, so a failure in the OpenRouter calls never loses the raw thought — it just stays temporarily unsearchable/under-tagged.
+- **Safe-capture pattern**: embedding and metadata extraction run before `upsert_thought`, so an OpenRouter failure means the thought is not saved and the client gets an error. Only a failure between the upsert and the embedding update leaves a saved row without an embedding.
 - **Security through isolation**: all external access goes through the edge function's `service_role`; clients never get direct Postgres credentials.
 
 ## Git Workflow
