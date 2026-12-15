@@ -17,3 +17,21 @@ jobs:
       - name: Type-check
         working-directory: supabase/functions/open_brain_mcp
         run: deno check index.ts
+      - name: Unit tests
+        working-directory: supabase/functions/open_brain_mcp
+        run: deno test --allow-env --allow-net=none
+
+  # Not a required check: runs the integration tests against a local Supabase
+  # stack. The type-check job above stays the required one.
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Integration tests
+        run: ./scripts/run_integration_tests.sh
