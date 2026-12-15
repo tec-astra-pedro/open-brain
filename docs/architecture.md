@@ -31,8 +31,8 @@ The **Supabase Edge Function (`open_brain_mcp`)** serves as the central gateway.
 
 ### 3. Data & Intelligence Layer (The Brain)
 **Supabase (PostgreSQL)** provides the persistent storage and intelligence:
-*   **`thoughts` Table:** The core repository storing raw content, metadata (JSONB), and vector embeddings (`vector(1536)`).
-*   **Semantic Search:** Utilizes `pgvector` with an `HNSW` index for high-speed, approximate nearest neighbor search.
+*   **`thoughts` Table:** The core repository storing raw content, metadata (JSONB), and vector embeddings (`halfvec(4096)` in `embedding_v2`).
+*   **Semantic Search:** Utilizes `pgvector` with an exact (index-free) cosine scan over `embedding_v2`, which is fast at this size.
 *   **Deduplication Logic:** Uses a specialized `upsert_thought` RPC function that implements SHA256 fingerprinting to prevent duplicate entries while merging metadata for existing thoughts.
 *   **Analytical Engine:** Provides real-time statistics (topics, people, temporal trends) via the `get_thought_stats` function.
 
@@ -49,8 +49,8 @@ The **Supabase Edge Function (`open_brain_mcp`)** serves as the central gateway.
 ## Data Flow: Searching the Brain
 
 1.  **Request:** The Agent calls `search(query="...")`.
-2.  **Vectorization:** The Edge Function converts the query string into a 1536-dimension vector via OpenRouter.
-3.  **Similarity Search:** The function executes the `match_thoughts` RPC, which performs a cosine similarity search against the `hnsw` index in Postgres.
+2.  **Vectorization:** The Edge Function converts the query string into a 4096-dimension vector via OpenRouter (`qwen/qwen3-embedding-8b`).
+3.  **Similarity Search:** The function executes the `match_thoughts_v2` RPC, which performs an exact cosine similarity scan over `embedding_v2` in Postgres.
 4.  **Result:** The Agent receives a list of matching thoughts including their similarity scores and citation URLs.
 
 ---
@@ -58,5 +58,5 @@ The **Supabase Edge Function (`open_brain_mcp`)** serves as the central gateway.
 ## Operational Principles
 
 *   **Append-Only Integrity:** To ensure history is never lost, all updates are recorded as new entries or refinements rather than overwriting core records (per the *Open Brain Interaction Protocol*).
-*   **Safe-Capture Pattern:** Data preservation is prioritized over absolute atomicity. The text is saved immediately, while enrichment (embeddings/metadata) happens in a way that ensures searchability follows capture.
+*   **Safe-Capture Pattern:** Data preservation is prioritized over absolute atomicity. Embeddings and metadata are generated before the thought is saved, so an OpenRouter failure means nothing is saved and the client sees an error; only a failure between the save and the embedding update leaves a row without an embedding.
 *   **Security through Isolation:** All external access is mediated through the Edge Function using the `service_role` to maintain strict control over data integrity and RLS policies.
