@@ -16,15 +16,16 @@ The whole project is one Deno module: `supabase/functions/open_brain_mcp/` (depe
 Required env vars (Supabase function secrets, or a local `--env-file`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENROUTER_API_KEY`, `MCP_ACCESS_KEY`, and optionally `OPEN_BRAIN_CITATION_BASE_URL`.
 
 ### Testing
-There is no test suite or linter in this repo; CI (`.github/workflows/ci.yml`) runs only `deno check`, so that is the only automated verification available — after any change to `index.ts`, also manually exercise the affected tool via `supabase functions serve` plus an MCP client (or curl with `x-brain-key`) before considering the change done, since schema drift between a tool's Zod `outputSchema` and the object it actually returns will not throw (see SDK Notes below) and won't be caught by type-checking alone.
+There is no test suite or linter in this repo; CI (`.github/workflows/ci.yml`) runs only `deno check`, so that is the only automated verification available — after any change to `app.ts`, also manually exercise the affected tool via `supabase functions serve` plus an MCP client (or curl with `x-brain-key`) before considering the change done, since schema drift between a tool's Zod `outputSchema` and the object it actually returns will not throw (see SDK Notes below) and won't be caught by type-checking alone.
 
 ## Code Architecture
 
 This is a single Supabase Edge Function implementing an MCP server for a shared, semantic-searchable AI memory ("thoughts"). See [docs/architecture.md](docs/architecture.md) for the full data-flow diagrams; the essentials:
 
 ### Structure
-- `supabase/functions/open_brain_mcp/index.ts` — the server: type defs, the metadata-extraction helper, all 6 MCP tool registrations, and the Hono app/auth/CORS layer.
-- `supabase/functions/open_brain_mcp/embeddings.ts` — embedding model, provider pin, query prefix, token limit and default match threshold; shared by `index.ts` and the backfill script.
+- `supabase/functions/open_brain_mcp/index.ts` — the edge runtime entry: just imports `app` and calls `Deno.serve(app.fetch)`. Keep it that way so tests can import `app.ts` without starting a server.
+- `supabase/functions/open_brain_mcp/app.ts` — the server: type defs, the metadata-extraction helper, all 6 MCP tool registrations, and the Hono app/auth/CORS layer.
+- `supabase/functions/open_brain_mcp/embeddings.ts` — embedding model, provider pin, query prefix, token limit and default match threshold; shared by `app.ts` and the backfill script.
 - `scripts/backfill_embeddings.ts` — re-runnable, host-confirmed backfill of `embedding_v2` (`--confirm-host=<host of SUPABASE_URL>`).
 - `docs/adr/` — architecture decision records.
 - `supabase/schema/*.sql` — numbered, applied in order: `1_thoughts_table`, `2_semantic_search_function` (`match_thoughts` RPC), `3_row_level_security`, `4_grant_service_role_access`, `5_deduplication` (`content_fingerprint` column + `upsert_thought` RPC), `6_get_thought_stats_function` (`get_thought_stats` RPC), `7_qwen3_embeddings` (`embedding_v2 halfvec(4096)` + `embedding_model` columns and the `match_thoughts_v2` RPC). Treat these as an ordered migration log, not a single schema file — a change to the `thoughts` table shape should be a new numbered file, not an edit to `1_thoughts_table.sql`.
@@ -39,7 +40,7 @@ This is a single Supabase Edge Function implementing an MCP server for a shared,
 - **LLM/embeddings**: OpenRouter — `qwen/qwen3-embedding-8b` for embeddings (4096 dims, stored as `halfvec`), `openai/gpt-4o-mini` (JSON mode) for metadata extraction
 
 ### Request lifecycle
-One shared `McpServer` instance lives for the life of the function; a new `StreamableHTTPTransport` is created per request (`app.all("*", ...)` in `index.ts`) since the transport is stateful per-connection but the server registration isn't. Every request must carry `x-brain-key` (header or `?key=` query param) matching `MCP_ACCESS_KEY`, checked before the transport is created.
+One shared `McpServer` instance lives for the life of the function; a new `StreamableHTTPTransport` is created per request (`app.all("*", ...)` in `app.ts`) since the transport is stateful per-connection but the server registration isn't. Every request must carry `x-brain-key` (header or `?key=` query param) matching `MCP_ACCESS_KEY`, checked before the transport is created.
 
 ### The 6 registered tools
 - `search` / `fetch` — read-only pair with the exact tool shape ChatGPT connectors/deep research expect. Don't rename their fields (`thought_id`/`title`/`url` for search results) without checking that compatibility contract.
@@ -65,5 +66,5 @@ Query text → embedding (OpenRouter) → `match_thoughts_v2` RPC (pgvector cosi
 - If a tool declares `outputSchema`, the handler must build a matching `structuredContent` object itself — the SDK does not auto-populate or validate `structuredContent` against `outputSchema`/`content` at runtime. Every tool here funnels through `toToolResult<T>()` to keep the two in sync; use it rather than constructing `CallToolResult` by hand.
 - `inputSchema` takes a plain Zod raw shape (object of fields), not a `z.object(...)` — the SDK wraps it internally. `outputSchema` is the opposite: a full `z.object(...)`.
 - A zero-argument tool (`thought_stats`) still needs `inputSchema: {}` — omitting it is invalid for this SDK version.
-- Auth/protocol failures are returned as JSON-RPC error envelopes over HTTP 200, not bare 4xx — strict MCP hosts (Claude Code, Codex CLI) treat a transport-level 4xx as a fatal connection error rather than an application error, so `unauthorizedResponse()` in `index.ts` deliberately stays inside the JSON-RPC envelope.
-- Claude Desktop's connector client omits the `Accept: text/event-stream` header `StreamableHTTPTransport` expects; `index.ts` patches the request headers before handing off to the transport if it's missing. Don't remove this without confirming Claude Desktop connectors still work (see the linked issue in the code comment).
+- Auth/protocol failures are returned as JSON-RPC error envelopes over HTTP 200, not bare 4xx — strict MCP hosts (Claude Code, Codex CLI) treat a transport-level 4xx as a fatal connection error rather than an application error, so `unauthorizedResponse()` in `app.ts` deliberately stays inside the JSON-RPC envelope.
+- Claude Desktop's connector client omits the `Accept: text/event-stream` header `StreamableHTTPTransport` expects; `app.ts` patches the request headers before handing off to the transport if it's missing. Don't remove this without confirming Claude Desktop connectors still work (see the linked issue in the code comment).
