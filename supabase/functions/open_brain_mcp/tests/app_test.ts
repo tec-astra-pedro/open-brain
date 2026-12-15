@@ -194,7 +194,7 @@ Deno.test("search maps RPC `id` to `thought_id` end to end (stubbed network)", a
         })),
       );
     }
-    if (url.includes("/rest/v1/rpc/match_thoughts_v2")) {
+    if (url.includes("/rest/v1/rpc/match_thoughts")) {
       return Promise.resolve(
         new Response(
           JSON.stringify([{

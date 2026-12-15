@@ -58,7 +58,7 @@ Deno.test("setup: fixture thoughts load through PostgREST with halfvec embedding
   const rows = FIXTURES.map((content) => ({
     content,
     metadata: { type: "observation", topics: ["fixture"] },
-    embedding_v2: `[${vectorFor(content).join(",")}]`,
+    embedding: `[${vectorFor(content).join(",")}]`,
     embedding_model: "fixture",
   }));
   const res = await rest("thoughts", SERVICE_KEY, {
@@ -70,26 +70,29 @@ Deno.test("setup: fixture thoughts load through PostgREST with halfvec embedding
 
 // --- Schema ---
 
-Deno.test("schema: re-runnable files re-apply without error", async () => {
-  // 1, 3, 4 and 5 are one-time migrations (create table / policy / column) and
-  // are not expected to re-apply; 2, 6 and 7 use create-or-replace / if-not-exists.
-  for (
-    const f of [
-      "2_semantic_search_function",
-      "6_get_thought_stats_function",
-      "7_qwen3_embeddings",
-    ]
-  ) {
-    const path = new URL(`supabase/schema/${f}.sql`, REPO_ROOT).pathname;
-    const r = await psql(["-q", "-f", path]);
-    assert(r.ok, `${f}: ${r.stderr}`);
-  }
+Deno.test("schema: applying schema.sql twice fails and changes nothing", async () => {
+  const snapshot = new URL("tests/integration/schema_snapshot.sql", FUNCTION_DIR)
+    .pathname;
+  const before = await psql(["-tA", "-f", snapshot]);
+  const schema = new URL("supabase/schema.sql", REPO_ROOT).pathname;
+  assertEquals((await psql(["-q", "-f", schema])).ok, false);
+  const after = await psql(["-tA", "-f", snapshot]);
+  assert(before.ok, before.stderr);
+  assertEquals(after.stdout, before.stdout);
 });
 
-Deno.test("schema: one-time files fail loudly if applied twice", async () => {
-  const path =
-    new URL("supabase/schema/1_thoughts_table.sql", REPO_ROOT).pathname;
-  assertEquals((await psql(["-q", "-f", path])).ok, false);
+Deno.test("schema: anon and authenticated have no grants on thoughts or the RPCs", async () => {
+  const r = await psql([
+    "-tA",
+    "-c",
+    `select bool_or(
+       has_table_privilege(r, 'public.thoughts', 'select,insert,update,delete')
+       or has_function_privilege(r, f.oid, 'execute'))
+     from unnest(array['anon', 'authenticated']) r, pg_proc f
+     where f.pronamespace = 'public'::regnamespace
+       and f.proname in ('match_thoughts', 'upsert_thought', 'get_thought_stats')`,
+  ]);
+  assertEquals(r.stdout, "f", r.stderr);
 });
 
 // --- Capture and search ---
@@ -130,7 +133,7 @@ Deno.test("capture stores a 4096-dimension halfvec and the model name", async ()
   const r = await psql([
     "-tA",
     "-c",
-    `select vector_dims(embedding_v2), embedding_model from thoughts where id = '${thought_id}'`,
+    `select vector_dims(embedding), embedding_model from thoughts where id = '${thought_id}'`,
   ]);
   assertEquals(r.stdout, `${DIMENSIONS}|qwen/qwen3-embedding-8b`);
 });
@@ -247,7 +250,7 @@ Deno.test("backfill refuses to run without --confirm-host", async () => {
   assertStringIncludes(r.text, "Refusing to run");
 });
 
-Deno.test("backfill fills embedding_v2 for rows that lack it", async () => {
+Deno.test("backfill fills embedding for rows that lack it", async () => {
   const content = "Integration thought: this row predates the new embeddings.";
   const ins = await rest("thoughts", SERVICE_KEY, {
     method: "POST",
@@ -261,7 +264,7 @@ Deno.test("backfill fills embedding_v2 for rows that lack it", async () => {
   const row = await psql([
     "-tA",
     "-c",
-    `select vector_dims(embedding_v2), embedding_model from thoughts where content = '${content}'`,
+    `select vector_dims(embedding), embedding_model from thoughts where content = '${content}'`,
   ]);
   assertEquals(row.stdout, `${DIMENSIONS}|qwen/qwen3-embedding-8b`);
   assertEquals(await countRowsWithoutEmbedding(), 0);
@@ -271,7 +274,7 @@ async function countRowsWithoutEmbedding(): Promise<number> {
   const r = await psql([
     "-tA",
     "-c",
-    "select count(*) from thoughts where embedding_v2 is null",
+    "select count(*) from thoughts where embedding is null",
   ]);
   return Number(r.stdout);
 }

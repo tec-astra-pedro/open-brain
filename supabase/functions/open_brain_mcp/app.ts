@@ -44,7 +44,7 @@ export type ThoughtMetadata = {
   source?: string;
 };
 
-// Returned by the match_thoughts_v2 Postgres RPC. Uses `id` matching the column
+// Returned by the match_thoughts Postgres RPC. Uses `id` matching the column
 // name the function returns — distinct from any client-facing `thought_id` alias.
 type ThoughtMatch = {
   id: string;
@@ -268,7 +268,7 @@ export function createServer(deps: Deps): McpServer {
     async ({ query }): Promise<CallToolResult> => {
       try {
         const [qEmb] = await deps.embed([query], "query");
-        const { data, error } = await supabase.rpc("match_thoughts_v2", {
+        const { data, error } = await supabase.rpc("match_thoughts", {
           query_embedding: qEmb,
           match_threshold: DEFAULT_MATCH_THRESHOLD,
           match_count: 10,
@@ -415,7 +415,7 @@ export function createServer(deps: Deps): McpServer {
     async ({ query, limit, threshold }): Promise<CallToolResult> => {
       try {
         const [qEmb] = await deps.embed([query], "query");
-        const { data, error } = await supabase.rpc("match_thoughts_v2", {
+        const { data, error } = await supabase.rpc("match_thoughts", {
           query_embedding: qEmb,
           match_threshold: threshold,
           match_count: limit,
@@ -680,7 +680,7 @@ export function createServer(deps: Deps): McpServer {
         const thoughtId = upsertResult?.id as string | undefined;
         const { error: embError } = await supabase
           .from("thoughts")
-          .update({ embedding_v2: embedding, embedding_model: EMBEDDING_MODEL })
+          .update({ embedding, embedding_model: EMBEDDING_MODEL })
           .eq("id", thoughtId);
 
         if (embError) {

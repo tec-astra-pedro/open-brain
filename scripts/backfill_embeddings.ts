@@ -1,5 +1,5 @@
-// Fills thoughts.embedding_v2 / embedding_model for rows that do not have them yet.
-// Re-runnable: only rows with a null embedding_v2 are processed.
+// Fills thoughts.embedding / embedding_model for rows that do not have them yet.
+// Re-runnable: only rows with a null embedding are processed.
 //
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... OPENROUTER_API_KEY=... \
 //     deno run --allow-net --allow-env scripts/backfill_embeddings.ts --confirm-host=<host of SUPABASE_URL>
@@ -53,7 +53,7 @@ async function embedAndStore(rows: Row[]): Promise<void> {
   for (let i = 0; i < rows.length; i++) {
     const { error } = await supabase
       .from("thoughts")
-      .update({ embedding_v2: vectors[i], embedding_model: EMBEDDING_MODEL })
+      .update({ embedding: vectors[i], embedding_model: EMBEDDING_MODEL })
       .eq("id", rows[i].id);
     if (error) throw new Error(`update failed: ${error.message}`);
   }
@@ -117,7 +117,7 @@ while (true) {
   let query = supabase
     .from("thoughts")
     .select("id, content")
-    .is("embedding_v2", null)
+    .is("embedding", null)
     .order("id", { ascending: true })
     .limit(PAGE_SIZE);
   if (lastId) query = query.gt("id", lastId);

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the integration tests against a local Supabase stack (Docker required).
-# Starts the stack, applies supabase/schema/*.sql with psql, serves the edge
+# Starts the stack, applies the upgrade path and supabase/schema.sql with psql
+# (checking both give the same schema), serves the edge
 # function, runs the tests against a fake OpenRouter, then stops the stack.
 # Never touches a remote project.
 set -euo pipefail
@@ -48,15 +49,42 @@ eval "$($SB status -o env | sed -n 's/^\([A-Z_]*\)=\(.*\)$/export SB_\1=\2/p')"
 : "${SB_ANON_KEY:?supabase status did not report ANON_KEY}"
 : "${SB_SERVICE_ROLE_KEY:?supabase status did not report SERVICE_ROLE_KEY}"
 
-echo "Applying schema..."
-# The schema files assume pgvector is already enabled (as in a hosted project,
+SNAPSHOT_SQL="supabase/functions/open_brain_mcp/tests/integration/schema_snapshot.sql"
+UPGRADE_SNAPSHOT="$WORKDIR/upgrade.snapshot"
+FRESH_SNAPSHOT="$WORKDIR/fresh.snapshot"
+PSQL="psql $SB_DB_URL -v ON_ERROR_STOP=1 -q"
+
+echo "Applying the upgrade path (supabase/schema/[0-9]*.sql)..."
+# The numbered files assume pgvector is already enabled (as in a hosted project,
 # where it lives in the "extensions" schema).
-psql "$SB_DB_URL" -v ON_ERROR_STOP=1 -q -c "create extension if not exists vector with schema extensions"
-export PGOPTIONS="-c search_path=public,extensions"
-for f in supabase/schema/[0-9]*.sql; do
+$PSQL -c "create extension if not exists vector with schema extensions"
+for f in $(ls supabase/schema/[0-9]*.sql | sort -V); do
   echo "  $f"
-  psql "$SB_DB_URL" -v ON_ERROR_STOP=1 -q -f "$f"
+  PGOPTIONS="-c search_path=public,extensions" $PSQL -f "$f"
 done
+$PSQL -tA -f "$SNAPSHOT_SQL" > "$UPGRADE_SNAPSHOT"
+
+echo "Resetting, then applying the fresh-install schema (supabase/schema.sql)..."
+$PSQL <<'SQL'
+drop table if exists public.thoughts cascade;
+do $$
+declare f regprocedure;
+begin
+  for f in select oid::regprocedure from pg_proc where pronamespace = 'public'::regnamespace loop
+    execute 'drop function ' || f || ' cascade';
+  end loop;
+end $$;
+SQL
+$PSQL -f supabase/schema.sql
+$PSQL -tA -f "$SNAPSHOT_SQL" > "$FRESH_SNAPSHOT"
+
+echo "Comparing the two schemas..."
+if ! diff -u "$UPGRADE_SNAPSHOT" "$FRESH_SNAPSHOT"; then
+  echo "The upgrade path and supabase/schema.sql produce different schemas." >&2
+  exit 1
+fi
+echo "  identical ($(wc -l < "$FRESH_SNAPSHOT" | tr -d ' ') items)"
+# The tests below run against the fresh-install schema.
 
 cat > "$ENV_FILE" <<EOF
 OPENROUTER_API_KEY=fake-key
