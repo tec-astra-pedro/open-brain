@@ -11,6 +11,13 @@ import { StreamableHTTPTransport } from "@hono/mcp";
 import { Hono } from "hono";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
+import {
+  DEFAULT_MATCH_THRESHOLD,
+  embed,
+  EMBEDDING_MODEL,
+  EmbeddingTooLongError,
+  MAX_EMBEDDING_TOKENS,
+} from "./embeddings.ts";
 
 // ! assertions intentionally throw at startup if any required var is absent.
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -32,7 +39,7 @@ type ThoughtMetadata = {
   source?: string;
 };
 
-// Returned by the match_thoughts Postgres RPC. Uses `id` matching the column
+// Returned by the match_thoughts_v2 Postgres RPC. Uses `id` matching the column
 // name the function returns — distinct from any client-facing `thought_id` alias.
 type ThoughtMatch = {
   id: string;
@@ -48,10 +55,6 @@ type ThoughtRecord = {
   metadata: ThoughtMetadata;
   created_at: string;
   updated_at?: string | null;
-};
-
-type OpenRouterEmbeddingResponse = {
-  data: Array<{ embedding: number[] }>;
 };
 
 type OpenRouterChatResponse = {
@@ -164,27 +167,6 @@ function toToolResult<T extends object>(data: T): CallToolResult {
   };
 }
 
-async function getEmbedding(text: string): Promise<number[]> {
-  const r = await fetch(`${OPENROUTER_BASE}/embeddings`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${OPENROUTER_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      // text-embedding-3-small: good balance of quality and cost for semantic search.
-      model: "openai/text-embedding-3-small",
-      input: text,
-    }),
-  });
-  if (!r.ok) {
-    const msg = await r.text().catch(() => "");
-    throw new Error(`OpenRouter embeddings failed: ${r.status} ${msg}`);
-  }
-  const d = await r.json() as OpenRouterEmbeddingResponse;
-  return d.data[0].embedding;
-}
-
 async function extractMetadata(text: string): Promise<ThoughtMetadata> {
   const r = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
     method: "POST",
@@ -277,10 +259,10 @@ server.registerTool(
   },
   async ({ query }): Promise<CallToolResult> => {
     try {
-      const qEmb = await getEmbedding(query);
-      const { data, error } = await supabase.rpc("match_thoughts", {
+      const [qEmb] = await embed(OPENROUTER_API_KEY, [query], "query");
+      const { data, error } = await supabase.rpc("match_thoughts_v2", {
         query_embedding: qEmb,
-        match_threshold: 0.2,
+        match_threshold: DEFAULT_MATCH_THRESHOLD,
         match_count: 10,
         filter: {}, // required by the RPC signature; {} means no metadata pre-filter
       });
@@ -403,7 +385,7 @@ server.registerTool(
     inputSchema: {
       query: z.string().describe("What to search for"),
       limit: z.number().optional().default(10),
-      threshold: z.number().optional().default(0.2),
+      threshold: z.number().optional().default(DEFAULT_MATCH_THRESHOLD),
     },
     outputSchema: z.object({
       thoughts: z.array(
@@ -424,8 +406,8 @@ server.registerTool(
   },
   async ({ query, limit, threshold }): Promise<CallToolResult> => {
     try {
-      const qEmb = await getEmbedding(query);
-      const { data, error } = await supabase.rpc("match_thoughts", {
+      const [qEmb] = await embed(OPENROUTER_API_KEY, [query], "query");
+      const { data, error } = await supabase.rpc("match_thoughts_v2", {
         query_embedding: qEmb,
         match_threshold: threshold,
         match_count: limit,
@@ -662,8 +644,8 @@ server.registerTool(
   async ({ content }): Promise<CallToolResult> => {
     try {
       // Both calls are independent — run them in parallel to halve latency.
-      const [embedding, metadata] = await Promise.all([
-        getEmbedding(content),
+      const [[embedding], metadata] = await Promise.all([
+        embed(OPENROUTER_API_KEY, [content], "document"),
         extractMetadata(content),
       ]);
 
@@ -690,7 +672,7 @@ server.registerTool(
       const thoughtId = upsertResult?.id as string | undefined;
       const { error: embError } = await supabase
         .from("thoughts")
-        .update({ embedding })
+        .update({ embedding_v2: embedding, embedding_model: EMBEDDING_MODEL })
         .eq("id", thoughtId);
 
       if (embError) {
@@ -709,6 +691,14 @@ server.registerTool(
         action_items: metadata.action_items,
       });
     } catch (err) {
+      if (err instanceof EmbeddingTooLongError) {
+        return toToolResult<CaptureThoughtOutput>({
+          error:
+            `Thought NOT saved: it is ${err.tokens} tokens and the limit is ${MAX_EMBEDDING_TOKENS.toLocaleString("en-US")}.`,
+          guidance:
+            "Split the thought into smaller, standalone thoughts and capture each one separately.",
+        });
+      }
       return toToolResult<CaptureThoughtOutput>({
         error: `Error: ${errorMessage(err)}`,
         guidance:
