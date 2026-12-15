@@ -17,9 +17,8 @@ import {
   EMBEDDING_MODEL,
   EmbeddingTooLongError,
   MAX_EMBEDDING_TOKENS,
+  openRouterBaseUrl,
 } from "./embeddings.ts";
-
-const OPENROUTER_BASE = "https://openrouter.ai/api/v1";
 
 // The subset of the Supabase client the handlers use.
 export type Db = Pick<SupabaseClient, "rpc" | "from">;
@@ -175,7 +174,7 @@ export async function extractMetadata(
   apiKey: string,
   text: string,
 ): Promise<ThoughtMetadata> {
-  const r = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
+  const r = await fetch(`${openRouterBaseUrl()}/chat/completions`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,

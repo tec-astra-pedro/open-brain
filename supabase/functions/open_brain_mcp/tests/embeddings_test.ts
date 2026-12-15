@@ -186,3 +186,50 @@ Deno.test("results are returned in input order regardless of response order", as
     },
   );
 });
+
+Deno.test("OPENROUTER_BASE_URL overrides the endpoint for embeddings and metadata extraction", async () => {
+  Deno.env.set("OPENROUTER_BASE_URL", "http://fake.test:9999/v1/");
+  try {
+    await withFetch(
+      () =>
+        json({
+          data: [{ index: 0, embedding: vec() }],
+          usage: { prompt_tokens: 1 },
+        }),
+      async (c) => {
+        await embed("k", ["x"], "document");
+        assertEquals(c[0].url, "http://fake.test:9999/v1/embeddings");
+      },
+    );
+    await withFetch(
+      () =>
+        json({
+          choices: [{ message: { content: '{"topics":["t"],"type":"idea"}' } }],
+        }),
+      async (c) => {
+        const { extractMetadata } = await import("../app.ts");
+        assertEquals(await extractMetadata("k", "hello"), {
+          topics: ["t"],
+          type: "idea",
+        });
+        assertEquals(c[0].url, "http://fake.test:9999/v1/chat/completions");
+      },
+    );
+  } finally {
+    Deno.env.delete("OPENROUTER_BASE_URL");
+  }
+});
+
+Deno.test("endpoint defaults to openrouter.ai when OPENROUTER_BASE_URL is unset", async () => {
+  await withFetch(
+    () =>
+      json({
+        data: [{ index: 0, embedding: vec() }],
+        usage: { prompt_tokens: 1 },
+      }),
+    async (c) => {
+      await embed("k", ["x"], "document");
+      assertEquals(c[0].url, "https://openrouter.ai/api/v1/embeddings");
+    },
+  );
+});

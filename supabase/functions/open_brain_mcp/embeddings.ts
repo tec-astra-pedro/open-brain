@@ -7,7 +7,14 @@ export const EMBEDDING_DIMENSIONS = 4096;
 export const MAX_EMBEDDING_TOKENS = 32767;
 export const DEFAULT_MATCH_THRESHOLD = 0.35;
 
-const EMBEDDINGS_URL = "https://openrouter.ai/api/v1/embeddings";
+export const DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+
+// OPENROUTER_BASE_URL overrides the provider endpoint (used to point tests at a
+// fake server). Read on each call so it can change without a restart.
+export function openRouterBaseUrl(): string {
+  return (Deno.env.get("OPENROUTER_BASE_URL") || DEFAULT_OPENROUTER_BASE_URL)
+    .replace(/\/$/, "");
+}
 
 // Queries (not documents) are embedded with this instruction prefix.
 const QUERY_INSTRUCTION =
@@ -44,7 +51,7 @@ export async function embed(
     ? texts.map((t) => QUERY_INSTRUCTION + t)
     : texts;
 
-  const r = await fetch(EMBEDDINGS_URL, {
+  const r = await fetch(`${openRouterBaseUrl()}/embeddings`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -68,7 +75,9 @@ export async function embed(
   const d = await r.json() as EmbeddingsResponse;
   if (!Array.isArray(d.data) || d.data.length !== texts.length) {
     throw new Error(
-      `OpenRouter embeddings returned ${d.data?.length ?? 0} vectors for ${texts.length} inputs`,
+      `OpenRouter embeddings returned ${
+        d.data?.length ?? 0
+      } vectors for ${texts.length} inputs`,
     );
   }
   const vectors = [...d.data]

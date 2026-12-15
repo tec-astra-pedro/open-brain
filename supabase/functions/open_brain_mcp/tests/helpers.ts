@@ -28,7 +28,16 @@ export class FakeDb {
     const self = this;
     const builder: Record<string, unknown> = {};
     for (
-      const m of ["select", "order", "limit", "contains", "gte", "update", "eq", "single"]
+      const m of [
+        "select",
+        "order",
+        "limit",
+        "contains",
+        "gte",
+        "update",
+        "eq",
+        "single",
+      ]
     ) {
       builder[m] = (...args: unknown[]) => {
         self.chain.push({ method: m, args });
