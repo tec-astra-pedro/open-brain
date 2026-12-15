@@ -1,22 +1,32 @@
 import { assert, assertEquals } from "@std/assert";
 import { z } from "zod";
+import { createClient } from "@supabase/supabase-js";
+import {
+  createApp,
+  createServer,
+  type Deps,
+  extractMetadata,
+  toToolResult,
+} from "../app.ts";
+import { embed } from "../embeddings.ts";
 
-// app.ts reads these at import time, so set them before the dynamic import.
-Deno.env.set("SUPABASE_URL", "http://supabase.test");
-Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "service-key");
-Deno.env.set("OPENROUTER_API_KEY", "or-key");
-Deno.env.set("MCP_ACCESS_KEY", "good-key");
-Deno.env.set("OPEN_BRAIN_CITATION_BASE_URL", "https://cite.test/thoughts");
-
-// supabase-js captures globalThis.fetch when the client is created at import
-// time, so install a swappable stub first and let tests set the handler.
+// supabase-js captures globalThis.fetch when the client is created, so install
+// a swappable stub first and let tests set the handler.
 type FetchFn = (input: string | URL | Request) => Promise<Response>;
 let fetchHandler: FetchFn = (input) =>
   Promise.reject(new Error(`unexpected fetch: ${String(input)}`));
 globalThis.fetch =
   ((input: string | URL | Request) => fetchHandler(input)) as typeof fetch;
 
-const { app, server, toToolResult } = await import("../app.ts");
+const deps: Deps = {
+  supabase: createClient("http://supabase.test", "service-key"),
+  embed: (texts, kind) => embed("or-key", texts, kind),
+  extractMetadata: (text) => extractMetadata("or-key", text),
+  accessKey: "good-key",
+  citationBaseUrl: "https://cite.test/thoughts",
+};
+const app = createApp(deps);
+const server = createServer(deps);
 
 const INIT = {
   jsonrpc: "2.0",
