@@ -21,7 +21,7 @@ const QUERY_INSTRUCTION =
   "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: ";
 
 // Only bf16 providers that do not train on or retain data; no fallback to other providers.
-const PROVIDER = {
+export const PROVIDER = {
   order: ["Nebius", "PrimeIntellect"],
   allow_fallbacks: false,
   quantizations: ["bf16"],
