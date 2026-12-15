@@ -13,19 +13,29 @@ The whole project is one Deno module: `supabase/functions/open_brain_mcp/` (depe
 - **Deploy**: `supabase functions deploy open_brain_mcp`
 - **Apply schema**: the files in `supabase/schema/` are applied by hand in the Supabase SQL editor, in numeric order (see Structure below). The remote has no migration history, so `supabase db push` does not apply them.
 
-Required env vars (Supabase function secrets, or a local `--env-file`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENROUTER_API_KEY`, `MCP_ACCESS_KEY`, and optionally `OPEN_BRAIN_CITATION_BASE_URL`.
+Required env vars (Supabase function secrets, or a local `--env-file`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENROUTER_API_KEY`, `MCP_ACCESS_KEY`, and optionally `OPEN_BRAIN_CITATION_BASE_URL` and `OPENROUTER_BASE_URL`.
 
 ### Testing
-There is no linter. Unit tests live in `supabase/functions/open_brain_mcp/tests/` (run `cd supabase/functions/open_brain_mcp && deno test --allow-env --allow-net=none`; no network or DB, `globalThis.fetch` is stubbed) and CI runs them after `deno check`. They don't replace a manual check — after any change to `app.ts`, also manually exercise the affected tool via `supabase functions serve` plus an MCP client (or curl with `x-brain-key`) before considering the change done, since schema drift between a tool's Zod `outputSchema` and the object it actually returns will not throw (see SDK Notes below) and won't be caught by type-checking alone.
+There is no linter. Testing has two layers plus a manual check (see [ADR 0002](docs/adr/0002-test-strategy.md)); none of them touch a remote Supabase project.
+
+- **Unit tests** (every PR, in the `type-check` CI job after `deno check`): `cd supabase/functions/open_brain_mcp && deno test --allow-env --allow-net=none`. No network or database. Handlers are tested through `createApp(deps)` with a hand-written fake Supabase client and fake embedder (`tests/helpers.ts`); `embeddings.ts` and the HTTP/auth layer are tested with `globalThis.fetch` stubbed. Add `--coverage=<dir>` then `deno coverage <dir>` for per-file line coverage.
+- **Integration tests** (separate CI job `integration`, not a required check): `./scripts/run_integration_tests.sh`. Needs Docker, the Supabase CLI and `psql`. It starts a throwaway local stack (project id `open-brain-it`, ports 553xx, so your own local stack and its data are untouched), enables pgvector, applies `supabase/schema/*.sql` with `psql`, serves the function with `supabase functions serve`, runs `tests/integration/mcp.integration.ts` against a fake OpenRouter (`tests/integration/fake_openrouter.ts`, reached from the edge runtime at `host.docker.internal`), then stops and deletes the stack. Fixtures are synthetic; never load real thoughts. Integration files are named `*.integration.ts` so the unit-test command does not pick them up.
+- **Live check** (manual, not in CI): `deno run --allow-net --allow-env --allow-read --env-file=<file with OPENROUTER_API_KEY> scripts/live_check_openrouter.ts` calls the real OpenRouter with made-up text and verifies the provider contract (pinned providers route, 4096-dimension normalized vectors, `usage.prompt_tokens`, over-limit rejection). Run it before changing the embedding model, provider settings or token limit. It makes a few paid requests.
+
+`OPENROUTER_BASE_URL` (optional, default `https://openrouter.ai/api/v1`) points `embeddings.ts` and the metadata extractor at another endpoint; tests use it for the fake server.
+
+Tests don't replace a manual check — after any change to `app.ts`, also exercise the affected tool via `supabase functions serve` plus an MCP client (or curl with `x-brain-key`) before considering the change done.
 
 ## Code Architecture
 
 This is a single Supabase Edge Function implementing an MCP server for a shared, semantic-searchable AI memory ("thoughts"). See [docs/architecture.md](docs/architecture.md) for the full data-flow diagrams; the essentials:
 
 ### Structure
-- `supabase/functions/open_brain_mcp/index.ts` — the edge runtime entry: just imports `app` and calls `Deno.serve(app.fetch)`. Keep it that way so tests can import `app.ts` without starting a server.
-- `supabase/functions/open_brain_mcp/app.ts` — the server: type defs, the metadata-extraction helper, all 6 MCP tool registrations, and the Hono app/auth/CORS layer.
+- `supabase/functions/open_brain_mcp/index.ts` — the edge runtime entry: reads the environment, builds the real dependencies (Supabase client, embedder, metadata extractor, access key, citation base URL) and calls `Deno.serve(createApp(deps).fetch)`. Keep configuration reading here so tests can build the app with fakes.
+- `supabase/functions/open_brain_mcp/app.ts` — `createApp(deps)` / `createServer(deps)`: type defs, the metadata-extraction helper, all 6 MCP tool registrations, and the Hono app/auth/CORS layer. No module-level state or environment access.
+- `supabase/functions/open_brain_mcp/tests/` — unit tests; `tests/integration/` — integration tests and the fake OpenRouter.
 - `supabase/functions/open_brain_mcp/embeddings.ts` — embedding model, provider pin, query prefix, token limit and default match threshold; shared by `app.ts` and the backfill script.
+- `scripts/run_integration_tests.sh` — local/CI runner for the integration layer. `scripts/live_check_openrouter.ts` — manual real-provider check.
 - `scripts/backfill_embeddings.ts` — re-runnable, host-confirmed backfill of `embedding_v2` (`--confirm-host=<host of SUPABASE_URL>`).
 - `docs/adr/` — architecture decision records.
 - `supabase/schema/*.sql` — numbered, applied in order: `1_thoughts_table`, `2_semantic_search_function` (`match_thoughts` RPC), `3_row_level_security`, `4_grant_service_role_access`, `5_deduplication` (`content_fingerprint` column + `upsert_thought` RPC), `6_get_thought_stats_function` (`get_thought_stats` RPC), `7_qwen3_embeddings` (`embedding_v2 halfvec(4096)` + `embedding_model` columns and the `match_thoughts_v2` RPC). Treat these as an ordered migration log, not a single schema file — a change to the `thoughts` table shape should be a new numbered file, not an edit to `1_thoughts_table.sql`.
