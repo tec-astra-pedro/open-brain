@@ -1,8 +1,10 @@
 {
   "version": "5",
   "specifiers": {
+    "jsr:@std/assert@1": "1.0.19",
+    "jsr:@std/internal@^1.0.12": "1.0.14",
     "jsr:@supabase/functions-js@^2.106.2": "2.106.2",
-    "npm:@hono/mcp@0.1.1": "0.1.1_@modelcontextprotocol+sdk@1.24.3__zod@4.1.13_hono@4.9.2_zod@4.1.13",
+    "npm:@hono/mcp@0.1.1": "0.1.1_@modelcontextprotocol+sdk@1.24.3_hono@4.9.2_zod@4.1.13",
     "npm:@modelcontextprotocol/sdk@1.24.3": "1.24.3_zod@4.1.13",
     "npm:@supabase/supabase-js@2.47.10": "2.47.10",
     "npm:hono@4.9.2": "4.9.2",
@@ -10,6 +12,15 @@
     "npm:zod@4.1.13": "4.1.13"
   },
   "jsr": {
+    "@std/assert@1.0.19": {
+      "integrity": "eaada96ee120cb980bc47e040f82814d786fe8162ecc53c91d8df60b8755991e",
+      "dependencies": [
+        "jsr:@std/internal"
+      ]
+    },
+    "@std/internal@1.0.14": {
+      "integrity": "291516b3d4c35024d6ffbc0a9df5bf4c64116e05b50012cf846710152d2ffdf7"
+    },
     "@supabase/functions-js@2.106.2": {
       "integrity": "ae9e90c389dce99382273dd61185f375f4327994994cc51b9f5868969c005344",
       "dependencies": [
@@ -18,7 +29,7 @@
     }
   },
   "npm": {
-    "@hono/mcp@0.1.1_@modelcontextprotocol+sdk@1.24.3__zod@4.1.13_hono@4.9.2_zod@4.1.13": {
+    "@hono/mcp@0.1.1_@modelcontextprotocol+sdk@1.24.3_hono@4.9.2_zod@4.1.13": {
       "integrity": "sha512-2iQ4xBKfQdBBJP3V1/XCVyxQZeWWnxJG+5ytu9/Xuwwje3D70fm9ws0VV536rZ3CKWrnZZ/X+xeJ7FwR3ErVbw==",
       "dependencies": [
         "@modelcontextprotocol/sdk",
@@ -724,6 +735,7 @@
   },
   "workspace": {
     "dependencies": [
+      "jsr:@std/assert@1",
       "jsr:@supabase/functions-js@^2.106.2",
       "npm:@hono/mcp@0.1.1",
       "npm:@modelcontextprotocol/sdk@1.24.3",

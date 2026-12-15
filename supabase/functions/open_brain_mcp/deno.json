@@ -5,6 +5,7 @@
     "@supabase/functions-js": "jsr:@supabase/functions-js@^2.106.2",
     "hono": "npm:hono@4.9.2",
     "zod": "npm:zod@4.1.13",
-    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.47.10"
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.47.10",
+    "@std/assert": "jsr:@std/assert@^1.0.0"
   }
 }
