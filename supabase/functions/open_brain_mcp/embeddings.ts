@@ -54,6 +54,14 @@ export async function embed(
   });
   if (!r.ok) {
     const body = await r.text().catch(() => "");
+    // Inputs beyond the provider's own context window are rejected with a 400 that
+    // states the token count; report them the same way as inputs over our limit.
+    const overflow = r.status === 400
+      ? body.match(/contains at least (\d+) input tokens/)
+      : null;
+    if (overflow && texts.length === 1) {
+      throw new EmbeddingTooLongError(Number(overflow[1]));
+    }
     throw new Error(`OpenRouter embeddings failed: ${r.status} ${body}`);
   }
 
