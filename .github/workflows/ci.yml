@@ -17,3 +17,6 @@ jobs:
       - name: Type-check
         working-directory: supabase/functions/open_brain_mcp
         run: deno check index.ts
+      - name: Unit tests
+        working-directory: supabase/functions/open_brain_mcp
+        run: deno test --allow-env --allow-net=none

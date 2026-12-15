@@ -16,7 +16,7 @@ The whole project is one Deno module: `supabase/functions/open_brain_mcp/` (depe
 Required env vars (Supabase function secrets, or a local `--env-file`): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENROUTER_API_KEY`, `MCP_ACCESS_KEY`, and optionally `OPEN_BRAIN_CITATION_BASE_URL`.
 
 ### Testing
-There is no test suite or linter in this repo; CI (`.github/workflows/ci.yml`) runs only `deno check`, so that is the only automated verification available — after any change to `app.ts`, also manually exercise the affected tool via `supabase functions serve` plus an MCP client (or curl with `x-brain-key`) before considering the change done, since schema drift between a tool's Zod `outputSchema` and the object it actually returns will not throw (see SDK Notes below) and won't be caught by type-checking alone.
+There is no linter. Unit tests live in `supabase/functions/open_brain_mcp/tests/` (run `cd supabase/functions/open_brain_mcp && deno test --allow-env --allow-net=none`; no network or DB, `globalThis.fetch` is stubbed) and CI runs them after `deno check`. They don't replace a manual check — after any change to `app.ts`, also manually exercise the affected tool via `supabase functions serve` plus an MCP client (or curl with `x-brain-key`) before considering the change done, since schema drift between a tool's Zod `outputSchema` and the object it actually returns will not throw (see SDK Notes below) and won't be caught by type-checking alone.
 
 ## Code Architecture
 
