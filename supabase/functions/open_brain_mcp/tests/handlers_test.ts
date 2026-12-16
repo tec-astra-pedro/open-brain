@@ -17,14 +17,14 @@ const row = {
 
 // --- search ---
 
-Deno.test("search: embeds as a query, calls match_thoughts_v2 with defaults, maps id to thought_id", async () => {
+Deno.test("search: embeds as a query, calls match_thoughts with defaults, maps id to thought_id", async () => {
   const h = harness();
-  h.db.rpcResults.match_thoughts_v2 = { data: [row] };
+  h.db.rpcResults.match_thoughts = { data: [row] };
   const out = await h.callTool("search", { query: "offsite" });
 
   assertEquals(h.embedder.calls, [{ texts: ["offsite"], kind: "query" }]);
   assertEquals(h.db.rpcCalls.length, 1);
-  assertEquals(h.db.rpcCalls[0].name, "match_thoughts_v2");
+  assertEquals(h.db.rpcCalls[0].name, "match_thoughts");
   assertEquals(h.db.rpcCalls[0].args, {
     query_embedding: VECTOR,
     match_threshold: DEFAULT_MATCH_THRESHOLD,
@@ -40,7 +40,7 @@ Deno.test("search: embeds as a query, calls match_thoughts_v2 with defaults, map
 
 Deno.test("search: RPC error returns empty results with guidance", async () => {
   const h = harness();
-  h.db.rpcResults.match_thoughts_v2 = { error: { message: "db down" } };
+  h.db.rpcResults.match_thoughts = { error: { message: "db down" } };
   const out = await h.callTool("search", { query: "x" });
   assertEquals(out.results, []);
   assertEquals(out.error, "Search error: db down");
@@ -58,7 +58,7 @@ Deno.test("search: embedder failure is reported, not thrown", async () => {
 
 Deno.test("search: null data yields empty results", async () => {
   const h = harness();
-  h.db.rpcResults.match_thoughts_v2 = { data: null };
+  h.db.rpcResults.match_thoughts = { data: null };
   assertEquals((await h.callTool("search", { query: "x" })).results, []);
 });
 
@@ -100,7 +100,7 @@ Deno.test("fetch: error returns guidance", async () => {
 
 Deno.test("search_thoughts: defaults limit 10 and the default threshold", async () => {
   const h = harness();
-  h.db.rpcResults.match_thoughts_v2 = { data: [row] };
+  h.db.rpcResults.match_thoughts = { data: [row] };
   const out = await h.callTool("search_thoughts", { query: "offsite" });
   assertEquals(h.embedder.calls[0].kind, "query");
   assertEquals(h.db.rpcCalls[0].args, {
@@ -123,7 +123,7 @@ Deno.test("search_thoughts: defaults limit 10 and the default threshold", async 
 
 Deno.test("search_thoughts: explicit limit and threshold are passed through", async () => {
   const h = harness();
-  h.db.rpcResults.match_thoughts_v2 = { data: [] };
+  h.db.rpcResults.match_thoughts = { data: [] };
   const out = await h.callTool("search_thoughts", {
     query: "q",
     limit: 3,
@@ -136,7 +136,7 @@ Deno.test("search_thoughts: explicit limit and threshold are passed through", as
 
 Deno.test("search_thoughts: RPC error and embedder failure paths", async () => {
   const h = harness();
-  h.db.rpcResults.match_thoughts_v2 = { error: { message: "boom" } };
+  h.db.rpcResults.match_thoughts = { error: { message: "boom" } };
   const out = await h.callTool("search_thoughts", { query: "q" });
   assertEquals(out.error, "Search error: boom");
   assert(out.guidance);
@@ -236,7 +236,7 @@ Deno.test("thought_stats: missing dates give N/A; RPC error gives guidance", asy
 
 // --- capture_thought ---
 
-Deno.test("capture_thought: upserts with source tag, then writes embedding_v2 and model", async () => {
+Deno.test("capture_thought: upserts with source tag, then writes embedding and model", async () => {
   const h = harness();
   h.db.rpcResults.upsert_thought = { data: { id: "new-1" } };
   const out = await h.callTool("capture_thought", {
@@ -262,7 +262,7 @@ Deno.test("capture_thought: upserts with source tag, then writes embedding_v2 an
     },
   });
   assertEquals(h.db.calls("update"), [[{
-    embedding_v2: VECTOR,
+    embedding: VECTOR,
     embedding_model: EMBEDDING_MODEL,
   }]]);
   assertEquals(h.db.calls("eq"), [["id", "new-1"]]);

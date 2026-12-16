@@ -73,6 +73,10 @@ Measured before deciding (2026-12-15):
   OpenAI embedding until re-embedded with the old model.
 - The old `embedding` column, its HNSW index and `match_thoughts` are dropped in a later
   migration once the new path has run cleanly for a week.
+- Update, 2026-12-15: migration `8_drop_openai_embeddings.sql` was brought forward to the day of
+  the cutover, so a second instance could start from a clean schema (`supabase/schema.sql`).
+  It drops the OpenAI path and renames `embedding_v2` to `embedding` and `match_thoughts_v2` to
+  `match_thoughts`. From then on, rollback means restoring a backup.
 - Thought text is now sent to Nebius or PrimeIntellect, which OpenRouter classifies as no
   training and zero data retention, instead of OpenAI.
 - Any future embedding source (the Halo, the RAG system) must produce matching vectors before

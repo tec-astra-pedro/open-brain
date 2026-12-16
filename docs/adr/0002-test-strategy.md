@@ -56,7 +56,9 @@ Unit tests and integration tests answer different questions, so both are needed.
   `/chat/completions` (fixed metadata JSON). This requires one code change: the OpenRouter
   base URL becomes configurable through an environment variable, defaulting to
   `https://openrouter.ai/api/v1`, used by both `embeddings.ts` and `extractMetadata`.
-- Cover at least: schema files apply cleanly and re-apply without error; capture then search
+- Cover at least: the upgrade files and `supabase/schema.sql` apply cleanly and produce identical
+  schemas (files 1, 3, 4, 5 and 8 are one-time and are not expected to re-apply; the original
+  wording here, "re-apply without error", was corrected on 2026-12-15); capture then search
   finds the captured thought; capturing the same content twice merges into one row; RLS
   denies the anon key; `halfvec(4096)` round-trips through PostgREST for both the RPC
   parameter and the column update; the backfill script fills `embedding_v2` and refuses to run
