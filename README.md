@@ -30,6 +30,10 @@ To run the MCP server, you must set the following environment variables in your 
 
 The MCP server is deployed as a Supabase Edge Function. Once deployed, you can connect any MCP-compatible client by pointing it to your function's endpoint and providing the `x-brain-key`.
 
+### Setting Up or Upgrading the Database
+
+New project: run [supabase/schema.sql](supabase/schema.sql) once in the SQL editor. Existing Open Brain with OpenAI embeddings: see [docs/upgrading.md](docs/upgrading.md).
+
 ## Architecture
 
 For a detailed technical overview of the system architecture, data flows (Capture vs. Search), and core components, please refer to [docs/architecture.md](docs/architecture.md).

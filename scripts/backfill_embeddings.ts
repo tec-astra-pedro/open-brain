@@ -4,6 +4,7 @@
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... OPENROUTER_API_KEY=... \
 //     deno run --allow-net --allow-env scripts/backfill_embeddings.ts --confirm-host=<host of SUPABASE_URL>
 //
+// --column=embedding_v2 fills that column instead (used by upgrade_instance.ts).
 // Prints counts only, never thought text.
 
 import { createClient } from "npm:@supabase/supabase-js@2.47.10";
@@ -42,6 +43,13 @@ if (!confirmHost || confirmHost !== targetHost) {
   Deno.exit(1);
 }
 
+const column = Deno.args.find((a) => a.startsWith("--column="))
+  ?.slice("--column=".length) ?? "embedding";
+if (!["embedding", "embedding_v2"].includes(column)) {
+  console.error(`Unknown --column=${column}`);
+  Deno.exit(1);
+}
+
 const supabase = createClient(supabaseUrl, serviceKey);
 
 async function embedAndStore(rows: Row[]): Promise<void> {
@@ -53,7 +61,7 @@ async function embedAndStore(rows: Row[]): Promise<void> {
   for (let i = 0; i < rows.length; i++) {
     const { error } = await supabase
       .from("thoughts")
-      .update({ embedding: vectors[i], embedding_model: EMBEDDING_MODEL })
+      .update({ [column]: vectors[i], embedding_model: EMBEDDING_MODEL })
       .eq("id", rows[i].id);
     if (error) throw new Error(`update failed: ${error.message}`);
   }
@@ -117,7 +125,7 @@ while (true) {
   let query = supabase
     .from("thoughts")
     .select("id, content")
-    .is("embedding", null)
+    .is(column, null)
     .order("id", { ascending: true })
     .limit(PAGE_SIZE);
   if (lastId) query = query.gt("id", lastId);

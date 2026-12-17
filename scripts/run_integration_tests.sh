@@ -65,16 +65,7 @@ done
 $PSQL -tA -f "$SNAPSHOT_SQL" > "$UPGRADE_SNAPSHOT"
 
 echo "Resetting, then applying the fresh-install schema (supabase/schema.sql)..."
-$PSQL <<'SQL'
-drop table if exists public.thoughts cascade;
-do $$
-declare f regprocedure;
-begin
-  for f in select oid::regprocedure from pg_proc where pronamespace = 'public'::regnamespace loop
-    execute 'drop function ' || f || ' cascade';
-  end loop;
-end $$;
-SQL
+$PSQL -f scripts/lib/reset_local_schema.sql
 $PSQL -f supabase/schema.sql
 $PSQL -tA -f "$SNAPSHOT_SQL" > "$FRESH_SNAPSHOT"
 
@@ -84,6 +75,20 @@ if ! diff -u "$UPGRADE_SNAPSHOT" "$FRESH_SNAPSHOT"; then
   exit 1
 fi
 echo "  identical ($(wc -l < "$FRESH_SNAPSHOT" | tr -d ' ') items)"
+
+echo "Testing scripts/upgrade_instance.ts on old-schema databases..."
+(
+  cd supabase/functions/open_brain_mcp
+  IT_API_URL="$SB_API_URL" IT_ANON_KEY="$SB_ANON_KEY" \
+  IT_SERVICE_ROLE_KEY="$SB_SERVICE_ROLE_KEY" IT_DB_URL="$SB_DB_URL" \
+  IT_MCP_URL=unused IT_MCP_ACCESS_KEY=unused \
+  IT_FAKE_OPENROUTER_PORT="$FAKE_PORT" IT_WORKDIR="$WORKDIR" \
+  IT_FRESH_SNAPSHOT="$FRESH_SNAPSHOT" \
+    deno test --allow-net --allow-env --allow-run --allow-read \
+    tests/integration/upgrade.integration.ts
+)
+$PSQL -f scripts/lib/reset_local_schema.sql
+$PSQL -f supabase/schema.sql
 # The tests below run against the fresh-install schema.
 
 cat > "$ENV_FILE" <<EOF
